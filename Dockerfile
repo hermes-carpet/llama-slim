@@ -65,16 +65,21 @@ COPY . .
 # /bin/sh, which mis-parses nested quoting; a bash file avoids that and is
 # also testable). CC/CXX/CUDAHOSTCXX + ccache are handled inside the script,
 # which sources cmake-flags.sh (source-of-truth flag array).
+# SONAME contract: every component must ship as a bare .so or a versioned
+# .so.N blob. Upstream may bump the SONAME major (llama.cpp 1.x moved
+# .so.0 -> .so.1); the glob keeps this check version-agnostic so a major
+# bump upstream doesn't require a Dockerfile edit here.
 RUN bash cmake-build.sh ui-on "${CUDA_DOCKER_ARCH}" \
     && mkdir -p /out \
     && cp build/bin/llama-server /out/llama-server \
     && for f in build/bin/*; do \
          if [ -f "$f" ] && [ ! -L "$f" ]; then cp "$f" "/out/$(basename "$f")"; fi; \
        done \
-    && for s in libllama-server-impl.so libllama-common.so.0 \
-         libllama.so.0 libmtmd.so.0 libggml.so.0 libggml-base.so.0 \
-         libggml-cpu.so libggml-cuda.so; do \
-         [ -e "/out/$s" ] || [ -L "build/bin/$s" ] || { echo "FATAL: build/bin/$s missing (SONAME contract)"; exit 1; }; \
+    && for p in libllama-server-impl libllama-common libllama libmtmd \
+         libggml libggml-base libggml-cpu libggml-cuda; do \
+         ls "build/bin/${p}.so" >/dev/null 2>&1 \
+           || ls build/bin/${p}.so.[0-9]* >/dev/null 2>&1 \
+           || { echo "FATAL: build/bin/${p}.so* missing (SONAME contract)"; exit 1; }; \
        done \
     && objdump -p build/bin/libggml-cuda.so \
          | awk '/^  NEEDED/{print $2}' \
